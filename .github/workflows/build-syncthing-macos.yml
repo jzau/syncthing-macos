@@ -26,17 +26,12 @@ jobs:
       - name: Build debug target
         run: make debug
 
-      - name: Prepare debug build for artifact
-        run: make debug-dist 
-
-      - name: Archive artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: syncthing-macos-debug
-          path: Build/Products/Debug/dist
-
-  build-release:
-    name: Build release
+  publish-release:
+    name: Build, notarize and publish release
+    permissions:
+      contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
     environment: signing
     runs-on: macos-15
@@ -75,26 +70,8 @@ jobs:
         run: |
           make release-dmg
 
-      - name: Archive artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: syncthing-macos-v2-dmg-release
-          path: Build/Products/Release/*.dmg
-
-  notarize:
-    name: Notarize for macOS
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
-    environment: signing
-    needs:
-      - build-release
-    runs-on: macos-latest
-    steps:
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: syncthing-macos-v2-dmg-release
-
       - name: Notarize and staple binaries
+        working-directory: Build/Products/Release
         run: |
           set -euo pipefail
           APPSTORECONNECT_API_KEY_PATH="$RUNNER_TEMP/apikey.p8"
@@ -120,30 +97,9 @@ jobs:
           APPSTORECONNECT_API_KEY_ID: ${{ secrets.APPSTORECONNECT_API_KEY_ID }}
           APPSTORECONNECT_API_KEY_ISSUER: ${{ secrets.APPSTORECONNECT_API_KEY_ISSUER }}
 
-      - name: Upload notarized DMG
-        uses: actions/upload-artifact@v4
-        with:
-          name: syncthing-macos-v2-dmg-notarized
-          path: Syncthing-*.dmg
-
-  publish-release:
-    name: Publish GitHub Release
-    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
-    needs:
-      - notarize
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    outputs:
-      published: ${{ steps.publish.outputs.published }}
-    steps:
-      - name: Download notarized DMG
-        uses: actions/download-artifact@v4
-        with:
-          name: syncthing-macos-v2-dmg-notarized
-
       - name: Create release when the bundled version is new
         id: publish
+        working-directory: Build/Products/Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
